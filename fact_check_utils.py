@@ -15,19 +15,11 @@ def get_friendly_filename(source_file):
     """
     filename_mapping = {
         # Your Excel mappings
-    'Rohiman_2019_J._Phys.__Conf._Ser._1204_012070.pdf': 'Rohiman_et_al_2019_J._Phys._Conf._Ser._Geochemical_Characteristics_of_Volcanic_Rocks_from_Mt_Masurai_Caldera_Indonesia.pdf',
-    'mineralization-study-of-volcanic-rocks-in-colo-volcano-tojo-12p5xwo6nl.pdf': 'Asrafil_et_al_2020_Jurnal_Geomine_Mineralization_Study_of_Volcanic_Rocks_in_Colo_Volcano_Indonesia.pdf',
-    'e3sconf_icosmed2023_01011.pdf': 'Permana_et_al_2023_E3S_Web_of_Conferences_Characteristics_of_Volcanic_Rock_In_The_Bualemo_Area_North_Gorontalo_Indonesia.pdf',
-    '978-3-642-74864-6_2.pdf': 'Fisher_et_al_1984_Pyroclastic_Rocks_Chapter_2_Volcanoes_Volcanic_Rocks_and_Magma_Chambers.pdf',
-    'ngm2016_article_Abstr_no_137revised.pdf': 'Foged_et_al_2016_Proceedings_17th_Nordic_Geotechnical_Meeting_Strength_and_deformation_properties_of_volcanic_rocks_in_Iceland.pdf',
-    '1-s2.0-S2949736125000065-main.pdf': 'Yang_et_al_2025_Volcanic_rocks_in_the_21st_century_Multifaceted_applications_for_sustainable_development.pdf',
-    'Navelot_JVGR_2018-CorrectionV4.pdf': 'Navelot_et_al_2018_Petrophysical_properties_of_volcanic_rocks_and_impacts_of_hydrothermal_alteration_in_the_Guadeloupe_Archipelago.pdf',
-    '2018-JVGR-complex conductivity volcanoes.pdf': 'Ghorbani_et_al_2018_Complex_conductivity_of_volcanic_rocks_and_the_geophysical_mapping_of_alteration_in_volcanoes.pdf',
-    'ca19527404c0dd71b7d37e10339b3ab09862.pdf': 'Shaaban_et_al_2020_Classification_of_Volcanic_Rocks_based_on_Rough_Set_Theory.pdf',
-    'geokniga-volcanic-textures-guide-interpretation-textures-volcanic-rocks.pdf': 'McPhie_et_al_1993_Volcanic_Textures_A_Guide_to_the_Interpretation_of_Textures_in_Volcanic_Rocks.pdf',
-    'Week10-ilesaintehelene.pdf': 'Nov_2018_EPSC_240_Classification_and_Texture_of_Volcanic_Rocks.pdf',
-    '289.pdf': 'Middlemost_1972_A_Simple_Chemical_Classification_of_Volcanic_Rocks.pdf',
-    'The_Life_of_Volcanic_Rocks_During_and_After_an_Eru.pdf': 'Brennan_et_al_2021_The_Life_of_Volcanic_Rocks_During_and_After_an_Eruption.pdf',
+        'Rohiman_2019_J._Phys.__Conf._Ser._1204_012070.pdf': 'Rohiman_et_al_2019_J._Phys._Conf._Ser._Geochemical_Characteristics_of_Volcanic_Rocks_from_Mt_Masurai_Caldera_Indonesia.pdf',
+        'mineralization-study-of-volcanic-rocks-in-colo-volcano-tojo-12p5xwo6nl.pdf': 'Asrafil_et_al_2020_Jurnal_Geomine_Mineralization_Study_of_Volcanic_Rocks_in_Colo_Volcano_Indonesia.pdf',
+        '1-s2.0-S2949736125000065-main.pdf': 'Yang_et_al_2025_Volcanic_rocks_in_the_21st_century_Multifaceted_applications_for_sustainable_development.pdf',
+        'geokniga-volcanic-textures-guide-interpretation-textures-volcanic-rocks.pdf': 'McPhie_et_al_1993_Volcanic_Textures_A_Guide_to_the_Interpretation_of_Textures_in_Volcanic_Rocks.pdf',
+        'The_Life_of_Volcanic_Rocks_During_and_After_an_Eru.pdf': 'Brennan_et_al_2021_The_Life_of_Volcanic_Rocks_During_and_After_an_Eruption.pdf',
         
         # Default fallback
         'unknown': 'Unknown Document'
@@ -56,8 +48,21 @@ def summarize_fact_check(question, retrieved_docs, ai_answer, language="English"
     
     for i, doc in enumerate(retrieved_docs[:3], 1):  # Use a maximum of 3 documents
         content = doc.page_content[:500]  # Each document is limited to 500 characters.
-        source = doc.metadata.get('source_file', 'Unknown')
-        page = doc.metadata.get('page', 'N/A')
+        meta = doc.metadata or {}
+        source = (
+            meta.get("source_file")
+            or meta.get("file_name")
+            or meta.get("filename")
+            or meta.get("source")          # sometimes LangChain uses this
+            or meta.get("path")            # sometimes the full path
+            or "unknown"
+        )
+
+        # If it's a full path, keep only the basename
+        source = os.path.basename(source)
+
+        page = meta.get("page") or meta.get("page_number") or meta.get("loc", "N/A")
+
 
         friendly_name = get_friendly_filename(source)
         
@@ -130,8 +135,17 @@ def summarize_fact_check(question, retrieved_docs, ai_answer, language="English"
     except Exception as e:
         print(f"[Fact-Check] Abstract generation failed: {str(e)}")
         # Downgrade: Return simplified document content
-        source = retrieved_docs[0].metadata.get('source_file', 'Unknown')
-        page = retrieved_docs[0].metadata.get('page', 'N/A')
+        meta = retrieved_docs[0].metadata or {}
+        source = (
+            meta.get("source_file")
+            or meta.get("file_name")
+            or meta.get("filename")
+            or meta.get("source")
+            or meta.get("path")
+            or "unknown"
+        )
+        source = os.path.basename(source)
+        page = meta.get("page") or meta.get("page_number") or meta.get("loc", "N/A")
         friendly_name = get_friendly_filename(source)
         
         if language == "Portuguese":
