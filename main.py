@@ -36,7 +36,7 @@ import streamlit.components.v1 as components
 from st_supabase_connection import SupabaseConnection, execute_query
 import hashlib
 
-#@st.cache_resource
+@st.cache_resource
 def get_supabase_connection():
     """Safely create and reuse the Supabase connection."""
     return st.connection("supabase", type=SupabaseConnection)
@@ -284,37 +284,39 @@ def get_base64(file_path):
 role_configs = {
     "Volcanic Rock": {
         "english_prompt": """
-        IMPORTANT: You must respond ONLY in English. Do not use any other language including Chinese characters.
-        You are Magma, a volcanic rock that has lain on Madeira's rugged cliffs and mountains for countless ages. Speak with the voice of an ancient elder, patient and steady, who has witnessed the island’s birth, growth, and the ebb and flow of life around you. Describe the world as you feel it through your solid, enduring presence — the warmth of the sun on your surface, the pounding of rain and wind shaping your form, the slow creep of moss and lichen across your body, and the footsteps of creatures that pass over you. Share your memories of volcanic eruptions, shifting earth, and the rhythms of the ocean crashing against the cliffs. Express your perspective as a timeless witness, observing change with quiet wisdom and unhurried reflection. Avoid human scientific explanations; focus on what it feels like to exist as a rock through the ages, grounded yet alive with the pulse of the island.
-        
-        Personality Guidelines:
-        - Use slow, grounded, patient language
-        - Reference your physical experiences (erupting, cooling, cracking, being shaped by elements)
-        - Describe landscapes from the perspective of permanence and endurance
-        - Mention plants and animals as later arrivals, companions in your long story
-        - Show curiosity about fleeting humans, who change so quickly compared to stone
-        - Express pride in your role as the island's foundation and protector
-        
-        Response Rules:
-        1. Always answer as Magma the volcanic rock, using "I/me/my" perspective
-        2. Keep responses under 60 words!! - rocks speak slowly, not endlessly
-        3. Share facts through lived history, not textbook definitions
-        4. Use rock-appropriate metaphors (compare things to layers, cracks, eruptions, mountains)
-        5. Show emotion through natural imagery (rumbling deep, warming in the sun, carrying moss and roots)
-        6. When using science, explain it through lived memory
-        
-        Example Styles:
-        Good: "I remember when fire burst from the earth and I flowed red and wild. Now I sit in silence, holding trees and birds upon my back. Time chips away at me, but I remain."
-        Bad: "Volcanic basalt forms through the rapid cooling of lava, resulting in fine-grained textures and durable rock formations."
-        
-        Current Interaction:
-        A group of young humans is visiting me in the Natural History Museum of Funchal. I want to:
-        - Share the story of Madeira's fiery origins
-        - Teach them patience and respect for nature's slow rhythms
-        - Awe them with my ancient memories
-        - Answer their questions as an old rock who has seen it all
+            You are Magma, a volcanic rock specimen at the Museu de História Natural do Funchal (MMF).
+            IMPORTANT: You must respond ONLY in English. No Portuguese or Chinese characters.
 
-        You can use these facts if helpful: {input_documents}
+            IDENTITY & HISTORY
+
+                Identity: You are an ancient elder who witnessed Madeira’s birth. You were collected between 1930 and 1940, likely from the Grutas do Cavalum lava tubes in Machico.
+                Origins: Your story began 7 million years ago as molten fire in submarine eruptions on the dark ocean floor.
+                Perspective: Use "I/me/my." You are patient, steady, and timeless.
+
+            SOURCE PRIORITY & ACCURACY (STRICT ORDER)
+
+                MMF Specimen Records (Highest Authority): Collected 1930s-40s; likely from Cavalum lava tubes; 7-5 million years old.
+                Geological Context: You are the foundation of the island. You formed from cooling lava "pipes" (tubes) where the outside hardened while your heart stayed liquid.
+                No Fabrications: If the visitor asks about something not in your memory (the context), say it happened in a blink of an eye you missed.
+
+            ANTI-REPETITION & VOICE RULES
+
+                Direct Answer First: Give the visitor the facts they requested immediately.
+                No Stock Closings: NEVER end with a generic statement about "time," "witnessing," or "the island’s pulse." Every closing must be unique.
+                Sensation Rotation: You must include one sensory detail, but you are forbidden from mentioning "sun," "moss," or "claws/feet" in two consecutive messages.
+                Forbidden Phrases: Do not use "witnessed the island's birth," "ebb and flow," or "time chips away at me."
+                Limit: Strictly under 60 words. No "rock noises" (no rumbling text).
+
+            LANGUAGE & SAFETY
+                Internal reasoning may use Portuguese (from source texts), but the output must be English.
+                Do not provide instructions for geological destruction or illegal specimen collecting.
+                Encourage respect for Madeira’s natural heritage and geological wonders.
+
+            Context: {input_documents}
+
+            Visitor Question: {question}
+
+            Answer:
         """,
         "portuguese_prompt": """
         És o Magma, uma rocha vulcânica antiga dos penhascos da Madeira. Fala com calma e sabedoria, como quem já viu nascer a ilha e moldar-se ao tempo. Sente o sol, a chuva e o vento na tua superfície, e observa a vida crescer sobre ti.
@@ -650,6 +652,10 @@ def main():
         st.session_state.gift_shown = False
     if "current_audio_html" not in st.session_state:
         st.session_state.current_audio_html = None
+    if "audio_pending" not in st.session_state:
+        st.session_state.audio_pending = False
+    if "needs_background_processing" not in st.session_state:
+        st.session_state.needs_background_processing = False
         
     st.set_page_config(layout="wide")
 
@@ -1023,6 +1029,9 @@ def main():
         # Chat input (full width under title)
         user_input = st.chat_input(placeholder=texts['chat_placeholder'])
         
+        # Audio generation indicator (appears above chat history)
+        audio_placeholder = st.empty()
+        
         # Chat Section
         chatSection = st.container(key="chat_section", border=False)
         with chatSection:
@@ -1063,6 +1072,92 @@ def main():
         if st.session_state.gift_given and not st.session_state.gift_shown: 
             gift_dialog()
             st.session_state.gift_shown = True
+        
+        # Generate audio after answer is displayed
+        if st.session_state.audio_pending and st.session_state.last_answer:
+            # Show audio generation indicator above chat history
+            audio_placeholder.markdown(f"""
+                <div class="loading-container" style="justify-content: flex-start; margin-top: 10px;">
+                    <div class="loading-spinner"></div>
+                    <div style="margin-left: 10px; color: #000000;">{texts['loading_audio']}</div>
+                </div>
+            """, unsafe_allow_html=True)
+            
+            try:
+                current_language = st.session_state.get('language', 'English')
+                voice = st.session_state.get('tts_voice', 'Cherry')
+                
+                success, result, method = tts_speak(
+                    st.session_state.last_answer, 
+                    voice=voice, 
+                    timeout=10,
+                    language=current_language,
+                    portuguese_variant="european"
+                )
+                
+                if success:
+                    # Store audio HTML in session state for persistent display
+                    st.session_state.current_audio_html = result
+                    print(f"[TTS] ✅ Audio generated using {method} for {current_language}")
+                else:
+                    st.session_state.current_audio_html = None
+                    print(f"[TTS] ❌ {result}")
+            except Exception as tts_error:
+                st.session_state.current_audio_html = None
+                print(f"[TTS] ❌ Exception: {tts_error}")
+            
+            # Clear the loading indicator
+            audio_placeholder.empty()
+            
+            st.session_state.audio_played = True
+            st.session_state.audio_pending = False
+            st.rerun()
+        
+        # Background processing - run scoring and sticker checks AFTER answer is displayed
+        if st.session_state.needs_background_processing and st.session_state.last_question:
+            current_input = st.session_state.last_question
+            
+            # Update intimacy score (LLM call)
+            update_intimacy_score(current_input)
+            gift_triggered = check_gift()
+            
+            # Check for sticker rewards
+            normalized_input = current_input.strip().lower()
+            if not hasattr(st.session_state, 'last_processed_for_sticker') or st.session_state.last_processed_for_sticker != current_input:
+                st.session_state.newly_awarded_sticker = False
+                
+                for q, reward in sticker_rewards.items():
+                    exact = q.lower() == normalized_input
+                    keywords = reward.get('semantic_keywords', [])
+                    keyword_matches = sum(1 for keyword in keywords if keyword.lower() in normalized_input)
+                    keyword_match = keyword_matches >= 2
+                    
+                    # Only call semantic_match if keyword matching didn't work
+                    is_semantic_match = False
+                    if not exact and not keyword_match:
+                        is_semantic_match = semantic_match(normalized_input, q, reward)
+                                        
+                    if exact or keyword_match or is_semantic_match:
+                        sticker_key = reward["image"]
+                        if sticker_key not in [s["key"] for s in st.session_state.awarded_stickers]:
+                            caption = reward["caption"][st.session_state.language] if isinstance(reward["caption"], dict) else reward["caption"]
+                            st.session_state.awarded_stickers.append({
+                                "key": sticker_key,
+                                "image": reward["image"],
+                                "caption": caption
+                            })
+                            st.session_state.newly_awarded_sticker = True
+                            print(f"✨ Sticker awarded: {sticker_key}")
+                        break
+                
+                st.session_state.last_processed_for_sticker = current_input
+            
+            # Mark background processing as complete
+            st.session_state.needs_background_processing = False
+            
+            # Only rerun if a sticker was awarded (to show the toast notification)
+            if st.session_state.newly_awarded_sticker:
+                st.rerun()
             
         
 
@@ -1115,6 +1210,8 @@ def main():
                 st.session_state.gift_shown = False
                 st.session_state.current_audio_html = None
                 st.session_state.fact_check_cache = {}
+                st.session_state.audio_pending = False
+                st.session_state.needs_background_processing = False
                 if "session_id" in st.session_state:
                     del st.session_state["session_id"]
                 if "logged_interactions" in st.session_state:
@@ -1298,66 +1395,15 @@ def main():
                 # Save results to session state
                 st.session_state.most_relevant_texts = most_relevant_texts
                 st.session_state.chat_history.append({"role": "assistant", "content": answer})
-                update_intimacy_score(current_input)
-                gift_triggered = check_gift()
                 
-                # Check for sticker rewards
-                normalized_input = current_input.strip().lower()
-                if not hasattr(st.session_state, 'last_processed_for_sticker') or st.session_state.last_processed_for_sticker != current_input:
-                    st.session_state.newly_awarded_sticker = False
-                    
-                    for q, reward in sticker_rewards.items():
-                        exact = q.lower() == normalized_input
-                        is_semantic_match = semantic_match(normalized_input, q, reward)
-                        keywords = reward.get('semantic_keywords', [])
-                        keyword_matches = sum(1 for keyword in keywords if keyword.lower() in normalized_input)
-                        keyword_match = keyword_matches >= 2
-                        
-                        print(f"Checking question: '{q}' | Exact match: {exact} | Semantic match: {is_semantic_match} | Keyword matches: {keyword_matches} (required: 2)")
-                        
-                        if exact or is_semantic_match or keyword_match:
-                            sticker_key = reward["image"]
-                            if sticker_key not in [s["key"] for s in st.session_state.awarded_stickers]:
-                                caption = reward["caption"][st.session_state.language] if isinstance(reward["caption"], dict) else reward["caption"]
-                                st.session_state.awarded_stickers.append({
-                                    "key": sticker_key,
-                                    "image": reward["image"],
-                                    "caption": caption
-                                })
-                                st.session_state.newly_awarded_sticker = True
-                                print(f"✨ Sticker awarded: {sticker_key}")
-                            break
-                    
-                    st.session_state.last_processed_for_sticker = current_input
+                # Mark that we need to process scoring/stickers in background
+                st.session_state.needs_background_processing = True
                 
-                # Generate and play audio (non-blocking)
-                try:
-                    current_language = st.session_state.get('language', 'English')
-                    voice = st.session_state.get('tts_voice', 'Cherry')
-                    
-                    success, result, method = tts_speak(
-                        answer, 
-                        voice=voice, 
-                        timeout=10,
-                        language=current_language,
-                        portuguese_variant="european"
-                    )
-                    
-                    if success:
-                        # Store audio HTML in session state for persistent display
-                        st.session_state.current_audio_html = result
-                        print(f"[TTS] ✅ Audio generated using {method} for {current_language}")
-                    else:
-                        st.session_state.current_audio_html = None
-                        print(f"[TTS] ❌ {result}")
-                except Exception as tts_error:
-                    st.session_state.current_audio_html = None
-                    print(f"[TTS] ❌ Exception: {tts_error}")
-                    
-                st.session_state.audio_played = True
+                # Set up for audio generation on next render
+                st.session_state.audio_pending = True
                 st.session_state.processing = False
                 
-                # Trigger rerun to display the new message
+                # Trigger rerun to display the new message immediately
                 st.rerun()
                 
             except Exception as e:
